@@ -82,17 +82,13 @@ class ClipboardManager {
     try {
       // 首先保存原始剪贴板内容
       const originalClipboard = clipboard.readText();
-      this.safeLog(
-        "💾 已保存原始剪贴板内容",
-        originalClipboard.substring(0, 50) + "..."
-      );
+      // 不记录剪贴板内容到日志，保护用户隐私
+      this.safeLog("💾 已保存原始剪贴板内容", { length: originalClipboard.length });
 
       // 将文本复制到剪贴板 - 这总是有效的
       clipboard.writeText(text);
-      this.safeLog(
-        "📋 文本已复制到剪贴板",
-        text.substring(0, 50) + "..."
-      );
+      // 不记录剪贴板内容到日志，保护用户隐私
+      this.safeLog("📋 文本已复制到剪贴板", { length: text.length });
 
       if (process.platform === "darwin") {
         // 简化权限检查，直接尝试粘贴
@@ -147,6 +143,8 @@ class ClipboardManager {
             setTimeout(() => {
               clipboard.writeText(originalClipboard);
               this.safeLog("🔄 原始剪贴板内容已恢复");
+              // 清理内存中的引用
+              originalClipboard = null;
             }, 100);
             resolve();
           } else {
@@ -187,6 +185,8 @@ class ClipboardManager {
           // 文本粘贴成功
           setTimeout(() => {
             clipboard.writeText(originalClipboard);
+            // 清理内存中的引用
+            originalClipboard = null;
           }, 100);
           resolve();
         } else {
@@ -217,6 +217,8 @@ class ClipboardManager {
           // 文本粘贴成功
           setTimeout(() => {
             clipboard.writeText(originalClipboard);
+            // 清理内存中的引用
+            originalClipboard = null;
           }, 100);
           resolve();
         } else {
