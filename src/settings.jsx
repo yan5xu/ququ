@@ -293,6 +293,9 @@ const SettingsPage = () => {
                       onChange={(e) => handleInputChange('ai_api_key', e.target.value)}
                       placeholder="请输入您的AI API Key"
                       className="w-full px-3 py-2 pr-10 text-sm border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+                      // 防止浏览器自动填充和记住敏感信息
+                      autoComplete="off"
+                      spellCheck="false"
                     />
                     <button
                       type="button"
