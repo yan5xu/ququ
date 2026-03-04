@@ -306,17 +306,24 @@ export default function App() {
     if (optimizedResult.success && optimizedResult.enhanced_by_ai && optimizedResult.text) {
       // 显示AI优化后的文本
       setProcessedText(optimizedResult.text);
-      
+
       // 自动粘贴AI优化后的文本
       console.log("📋 准备粘贴AI优化后的文本:", optimizedResult.text);
       await safePaste(optimizedResult.text);
       console.log("✅ AI优化文本粘贴完成");
-      
+
       toast.success("🤖 AI文本优化完成并已自动粘贴！");
       console.log('AI优化文本已设置:', optimizedResult.text);
+    } else if (optimizedResult.ai_no_change) {
+      // AI调用成功，但认为文本无需修改
+      console.log("📋 AI认为文本无需修改，粘贴原始文本:", originalText);
+      if (originalText) {
+        await safePaste(originalText);
+      }
+      toast.info("✅ 识别文本已是最优，无需修改");
     } else {
       console.warn('AI优化结果无效，使用原始文本:', optimizedResult);
-      // 如果AI优化失败，则粘贴原始文本
+      // AI调用失败，粘贴原始文本
       if (originalText) {
         console.log("📋 AI优化失败，粘贴原始文本:", originalText);
         await safePaste(originalText);
@@ -456,8 +463,13 @@ export default function App() {
 
     const initializeHotkey = async () => {
       try {
-        // 注册默认热键 CommandOrControl+Shift+Space
-        const success = await registerHotkey('CommandOrControl+Shift+Space');
+        // 从持久化设置读取热键，默认为 CommandOrControl+Shift+Space
+        let savedHotkey = 'CommandOrControl+Shift+Space';
+        if (window.electronAPI) {
+          const stored = await window.electronAPI.getSetting('hotkey', 'CommandOrControl+Shift+Space');
+          if (stored) savedHotkey = stored;
+        }
+        const success = await registerHotkey(savedHotkey);
         if (success) {
           console.log('主窗口热键注册成功');
         } else {
@@ -750,7 +762,10 @@ export default function App() {
 
       {/* 设置面板 */}
       {showSettings && (
-        <SettingsPanel onClose={() => setShowSettings(false)} />
+        <SettingsPanel
+            onClose={() => setShowSettings(false)}
+            onHotkeyChange={(newHotkey) => registerHotkey(newHotkey)}
+          />
       )}
 
     </div>
