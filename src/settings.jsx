@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import ReactDOM from "react-dom/client";
 import "./index.css";
 import { toast, Toaster } from "sonner";
-import { Settings, Save, Eye, EyeOff, X, Loader2, TestTube, CheckCircle, XCircle, Mic, Shield } from "lucide-react";
+import { Settings, Save, Eye, EyeOff, X, Loader2, TestTube, CheckCircle, XCircle, Mic, Shield, Keyboard } from "lucide-react";
 import { usePermissions } from "./hooks/usePermissions";
 import PermissionCard from "./components/ui/permission-card";
 
@@ -13,14 +13,20 @@ const SettingsPage = () => {
     ai_model: "gpt-3.5-turbo",
     enable_ai_optimization: true
   });
-  
+
   const [customModel, setCustomModel] = useState(false);
-  
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
+
+  // 快捷键设置状态
+  const [currentHotkey, setCurrentHotkey] = useState('CommandOrControl+Shift+Space');
+  const [isRecordingHotkey, setIsRecordingHotkey] = useState(false);
+  const [pendingHotkey, setPendingHotkey] = useState('');
+  const recordingRef = useRef(false);
 
   // 权限管理
   const showAlert = (alert) => {
@@ -51,10 +57,14 @@ const SettingsPage = () => {
           ai_api_key: allSettings.ai_api_key || "",
           ai_base_url: allSettings.ai_base_url || "https://api.openai.com/v1",
           ai_model: allSettings.ai_model || "gpt-3.5-turbo",
-          enable_ai_optimization: allSettings.enable_ai_optimization !== false // 默认为true
+          enable_ai_optimization: allSettings.enable_ai_optimization !== false
         };
         setSettings(prev => ({ ...prev, ...loadedSettings }));
-        
+
+        // 加载热键
+        const savedHotkey = await window.electronAPI.getSetting('hotkey', 'CommandOrControl+Shift+Space');
+        if (savedHotkey) setCurrentHotkey(savedHotkey);
+
         // 检查是否使用自定义模型
         const predefinedModels = ["gpt-3.5-turbo", "gpt-4", "gpt-4-turbo", "gpt-4o", "gpt-4o-mini", "qwen3-30b-a3b-instruct-2507"];
         setCustomModel(!predefinedModels.includes(loadedSettings.ai_model));
@@ -65,6 +75,78 @@ const SettingsPage = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  // 格式化热键显示
+  const formatHotkey = (raw) => {
+    if (!raw) return '';
+    return raw
+      .replace('CommandOrControl', navigator.platform.includes('Mac') ? '⌘' : 'Ctrl')
+      .replace('Shift', '⇧')
+      .replace('Alt', '⌥')
+      .replace('Space', '空格')
+      .replace(/\+/g, ' + ');
+  };
+
+  // 将 KeyboardEvent 转为 Electron 热键字符串
+  const eventToHotkeyString = (e) => {
+    const parts = [];
+    if (e.ctrlKey || e.metaKey) parts.push('CommandOrControl');
+    if (e.shiftKey) parts.push('Shift');
+    if (e.altKey) parts.push('Alt');
+    const key = e.key;
+    if (!['Control', 'Meta', 'Shift', 'Alt'].includes(key)) {
+      parts.push(key === ' ' ? 'Space' : key.length === 1 ? key.toUpperCase() : key);
+    }
+    return parts.length >= 2 ? parts.join('+') : '';
+  };
+
+  const startRecordingHotkey = () => {
+    setIsRecordingHotkey(true);
+    setPendingHotkey('');
+    recordingRef.current = true;
+  };
+
+  const cancelRecordingHotkey = () => {
+    setIsRecordingHotkey(false);
+    setPendingHotkey('');
+    recordingRef.current = false;
+  };
+
+  const handleKeyDown = (e) => {
+    if (!recordingRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const combo = eventToHotkeyString(e);
+    if (combo) setPendingHotkey(combo);
+  };
+
+  const handleKeyUp = (e) => {
+    if (!recordingRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const saveHotkey = async () => {
+    if (!pendingHotkey) return;
+    try {
+      await window.electronAPI.unregisterHotkey(currentHotkey);
+      const result = await window.electronAPI.registerHotkey(pendingHotkey);
+      if (result && result.success) {
+        await window.electronAPI.setSetting('hotkey', pendingHotkey);
+        setCurrentHotkey(pendingHotkey);
+        toast.success(`快捷键已更新为 ${formatHotkey(pendingHotkey)}`);
+      } else {
+        await window.electronAPI.registerHotkey(currentHotkey);
+        toast.error('快捷键注册失败，可能与其他应用冲突');
+      }
+    } catch (err) {
+      await window.electronAPI.registerHotkey(currentHotkey);
+      toast.error('快捷键保存失败');
+    }
+    setIsRecordingHotkey(false);
+    setPendingHotkey('');
+    recordingRef.current = false;
   };
 
   // 保存设置
@@ -211,6 +293,79 @@ const SettingsPage = () => {
       {/* 主要内容 - 可滚动 */}
       <div className="flex-1 overflow-y-auto min-h-0">
         <div className="max-w-2xl mx-auto p-6 pb-8">
+          {/* 快捷键设置部分 */}
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 mb-6">
+            <div className="p-6">
+              <div className="mb-4">
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 chinese-title flex items-center gap-2">
+                  <Keyboard className="w-5 h-5 text-blue-600" />
+                  快捷键设置
+                </h2>
+                <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
+                  设置触发录音的全局快捷键。
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-sm text-gray-700 dark:text-gray-300">当前快捷键</span>
+                <span className="text-sm font-mono bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded px-3 py-1 text-blue-700 dark:text-blue-400">
+                  {formatHotkey(currentHotkey)}
+                </span>
+              </div>
+
+              {!isRecordingHotkey ? (
+                <button
+                  onClick={startRecordingHotkey}
+                  className="w-full py-2 px-4 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 transition-colors"
+                >
+                  录制新快捷键
+                </button>
+              ) : (
+                <div
+                  className="border-2 border-dashed border-blue-400 rounded-lg p-4 text-center outline-none"
+                  tabIndex={0}
+                  autoFocus
+                  onKeyDown={handleKeyDown}
+                  onKeyUp={handleKeyUp}
+                >
+                  {pendingHotkey ? (
+                    <div>
+                      <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">检测到快捷键：</p>
+                      <p className="text-lg font-mono font-semibold text-blue-700 dark:text-blue-400 mb-3">
+                        {formatHotkey(pendingHotkey)}
+                      </p>
+                      <div className="flex gap-2 justify-center">
+                        <button
+                          onClick={saveHotkey}
+                          className="py-1.5 px-4 bg-green-600 text-white rounded-lg text-sm hover:bg-green-700 transition-colors"
+                        >
+                          保存
+                        </button>
+                        <button
+                          onClick={cancelRecordingHotkey}
+                          className="py-1.5 px-4 bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300 rounded-lg text-sm hover:bg-gray-300 transition-colors"
+                        >
+                          取消
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <p className="text-sm text-blue-600 animate-pulse">请按下快捷键组合...</p>
+                      <p className="text-xs text-gray-400 mt-1">需要包含修饰键（⌘ / Ctrl / ⇧ / ⌥）</p>
+                      <button
+                        onClick={cancelRecordingHotkey}
+                        className="mt-3 py-1 px-3 bg-gray-200 dark:bg-gray-600 text-gray-600 dark:text-gray-300 rounded text-xs hover:bg-gray-300 transition-colors"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* 权限管理部分 */}
           <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 mb-6">
             <div className="p-6">
