@@ -1231,7 +1231,7 @@ class FunASRManager {
           installed: installStatus.installed,
           models_downloaded: modelStatus.models_downloaded,
           missing_models: modelStatus.missing_models || [],
-          initializing: this.initializationPromise !== null
+          initializing: this.initializationPromise !== null || !this.isInitialized
         };
       }
     } catch (error) {

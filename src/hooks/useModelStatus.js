@@ -105,8 +105,8 @@ export const useModelStatus = () => {
           progress: 100,
           stage: 'ready'
         }));
-      } else if (serverStatus.initializing) {
-        // 模型已下载，正在加载
+      } else if (serverStatus.initializing || serverStatus.models_downloaded) {
+        // 模型已下载，正在加载（包括启动竞争窗口期 initializing 尚未设置的情况）
         setModelStatus(prev => ({
           ...prev,
           isLoading: true,
@@ -118,12 +118,12 @@ export const useModelStatus = () => {
           stage: 'loading'
         }));
       } else {
-        // 模型已下载但服务器未就绪
+        // 模型未下载或服务器真实失败
         setModelStatus(prev => ({
           ...prev,
           isLoading: false,
           isReady: false,
-          modelsDownloaded: true,
+          modelsDownloaded: false,
           missingModels: [],
           error: serverStatus.error || '服务器未就绪',
           progress: 0,
