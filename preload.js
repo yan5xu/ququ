@@ -7,6 +7,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
   showWindow: () => ipcRenderer.invoke("show-window"),
   minimizeWindow: () => ipcRenderer.invoke("minimize-window"),
   closeWindow: () => ipcRenderer.invoke("close-window"),
+  setMainWindowCompact: (isCompact) => 
+    ipcRenderer.invoke("set-main-window-compact", isCompact),
+  onMainWindowCompactChanged: (callback) => {
+    ipcRenderer.on("main-window-compact-changed", callback);
+    return () => ipcRenderer.removeListener("main-window-compact-changed", callback);
+  },
 
   // 录音相关
   startRecording: () => ipcRenderer.invoke("start-recording"),

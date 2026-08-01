@@ -1,5 +1,10 @@
-const { BrowserWindow } = require("electron");
+const { BrowserWindow, screen } = require("electron");
 const path = require("path");
+
+const MAIN_WINDOW_SIZES = {
+  expanded: { width: 400, height: 500 },
+  compact: { width: 96, height: 96 },
+};
 
 class WindowManager {
   constructor() {
@@ -7,6 +12,7 @@ class WindowManager {
     this.controlPanelWindow = null;
     this.historyWindow = null;
     this.settingsWindow = null;
+    this.mainWindowCompact = false;
   }
 
   async createMainWindow() {
@@ -16,8 +22,8 @@ class WindowManager {
     }
 
     this.mainWindow = new BrowserWindow({
-      width: 400,
-      height: 500,
+      width: MAIN_WINDOW_SIZES.expanded.width,
+      height: MAIN_WINDOW_SIZES.expanded.height,
       frame: false,
       transparent: true,
       alwaysOnTop: true,
@@ -41,9 +47,52 @@ class WindowManager {
 
     this.mainWindow.on("closed", () => {
       this.mainWindow = null;
+      this.mainWindowCompact = false;
     });
 
     return this.mainWindow;
+  }
+
+  getCenteredBounds(currentBounds, targetSize) {
+    const bounds = {
+      width: targetSize.width,
+      height: targetSize.height,
+      x: Math.round(currentBounds.x + (currentBounds.width - targetSize.width) / 2),
+      y: Math.round(currentBounds.y + (currentBounds.height - targetSize.height) / 2),
+    };
+
+    const workArea = screen.getDisplayMatching(currentBounds).workArea;
+    const maxX = workArea.x + workArea.width - bounds.width;
+    const maxY = workArea.y + workArea.height - bounds.height;
+
+    return {
+      ...bounds,
+      x: Math.max(workArea.x, Math.min(bounds.x, maxX)),
+      y: Math.max(workArea.y, Math.min(bounds.y, maxY)),
+    };
+  }
+
+  setMainWindowCompact(isCompact) {
+    if (!this.mainWindow || this.mainWindow.isDestroyed()) {
+      return false;
+    }
+
+    const nextCompact = Boolean(isCompact);
+    const targetSize = nextCompact ? MAIN_WINDOW_SIZES.compact : MAIN_WINDOW_SIZES.expanded;
+    const currentBounds = this.mainWindow.getBounds();
+    const nextBounds = this.getCenteredBounds(currentBounds, targetSize);
+
+    this.mainWindow.setBounds(nextBounds, true);
+    this.mainWindowCompact = nextCompact;
+    this.mainWindow.webContents.send("main-window-compact-changed", {
+      isCompact: nextCompact,
+    });
+
+    if (!nextCompact) {
+      this.mainWindow.focus();
+    }
+
+    return true;
   }
 
   async createControlPanelWindow() {
