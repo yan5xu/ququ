@@ -1,4 +1,4 @@
-const { ipcMain } = require("electron");
+const { BrowserWindow, ipcMain } = require("electron");
 
 class IPCHandlers {
   constructor(managers) {
@@ -234,6 +234,7 @@ class IPCHandlers {
     ipcMain.handle("show-window", () => {
       if (this.windowManager.mainWindow) {
         this.windowManager.mainWindow.show();
+        this.windowManager.mainWindow.focus();
       }
       return true;
     });
@@ -250,6 +251,22 @@ class IPCHandlers {
         this.windowManager.mainWindow.close();
       }
       return true;
+    });
+
+    ipcMain.handle("set-main-window-compact", (event, isCompact) => {
+      try {
+        const senderWindow = BrowserWindow.fromWebContents(event.sender);
+        if (senderWindow !== this.windowManager.mainWindow) {
+          return { success: false, error: "仅主窗口支持紧凑模式" };
+        }
+
+        return {
+          success: this.windowManager.setMainWindowCompact(Boolean(isCompact))
+        };
+      } catch (error) {
+        this.logger.error("切换主窗口紧凑模式失败:", error);
+        return { success: false, error: error.message };
+      }
     });
 
     ipcMain.handle("show-control-panel", () => {

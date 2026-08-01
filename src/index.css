@@ -80,6 +80,46 @@ html, body {
   background: transparent;
 }
 
+html.main-window-compact,
+body.main-window-compact {
+  background: transparent;
+  overflow: hidden;
+}
+
+body.main-window-compact #root {
+  background: transparent;
+}
+
+.compact-window-root {
+  background: transparent;
+  cursor: move;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.compact-window-root button {
+  cursor: pointer;
+}
+
+body.main-window-compact .toaster,
+body.main-window-compact [data-sonner-toaster],
+body.main-window-compact [data-sonner-toast] {
+  display: none !important;
+}
+
+@keyframes compactRecordingGlow {
+  0%, 100% {
+    box-shadow: 0 14px 30px rgba(16, 185, 129, 0.28);
+  }
+  50% {
+    box-shadow: 0 16px 40px rgba(20, 184, 166, 0.48);
+  }
+}
+
+.compact-recording-surface {
+  animation: compactRecordingGlow 1.6s ease-in-out infinite;
+}
+
 /* 中文文本优化 - 基于WCAG 2.1标准 */
 .chinese-text {
   font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'WenQuanYi Micro Hei', system-ui, -apple-system, sans-serif;

@@ -8,21 +8,24 @@ import { useRecording } from "./hooks/useRecording";
 import { useTextProcessing } from "./hooks/useTextProcessing";
 import { useModelStatus } from "./hooks/useModelStatus";
 import { usePermissions } from "./hooks/usePermissions";
-import { Mic, MicOff, Settings, History, Copy, Download } from "lucide-react";
+import { Mic, Settings, History, Copy, Download } from "lucide-react";
 import SettingsPanel from "./components/SettingsPanel";
 import { ModelDownloadProgress } from "./components/ui/model-status-indicator";
 
 // 动态导入设置页面组件
 const SettingsPage = React.lazy(() => import('./settings.jsx').then(module => ({ default: module.SettingsPage })));
 
+const IDLE_COMPACT_DELAY = 10000;
+const MAIN_WINDOW_ACTIVITY_EVENTS = ["mousedown", "mousemove", "keydown", "touchstart", "wheel"];
+
 // 声波图标组件（空闲/悬停状态）
-const SoundWaveIcon = ({ size = 16, isActive = false }) => {
+const SoundWaveIcon = ({ size = 16, isActive = false, barClassName = "bg-slate-600 dark:bg-gray-300" }) => {
   return (
     <div className="flex items-center justify-center gap-1">
       {[...Array(4)].map((_, i) => (
         <div
           key={i}
-          className={`bg-slate-600 dark:bg-gray-300 rounded-full transition-all duration-150 shadow-sm ${
+          className={`${barClassName} rounded-full transition-all duration-150 shadow-sm ${
             isActive ? "wave-bar" : ""
           }`}
           style={{
@@ -219,6 +222,9 @@ export default function App() {
   const [processedText, setProcessedText] = useState("");
   const [showTextArea, setShowTextArea] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [isCompact, setIsCompact] = useState(false);
+  const isControlPanel = urlParams.get('panel') === 'control';
+  const isMainAppWindow = !isControlPanel;
   
   const { isDragging, handleMouseDown, handleMouseMove, handleMouseUp, handleClick } = useWindowDrag();
   const modelStatus = useModelStatus();
@@ -240,7 +246,30 @@ export default function App() {
 
   // 防重复粘贴的引用
   const lastPasteRef = useRef({ text: '', timestamp: 0 });
+  const idleTimerRef = useRef(null);
+  const compactStateRef = useRef(false);
   const PASTE_DEBOUNCE_TIME = 1000; // 1秒内相同文本不重复粘贴
+
+  const setCompactMode = useCallback(async (nextCompact) => {
+    if (!isMainAppWindow || !window.electronAPI?.setMainWindowCompact) {
+      return;
+    }
+
+    const previousCompact = compactStateRef.current;
+    compactStateRef.current = nextCompact;
+    setIsCompact(nextCompact);
+
+    try {
+      const result = await window.electronAPI.setMainWindowCompact(nextCompact);
+      if (result && result.success === false) {
+        compactStateRef.current = previousCompact;
+        setIsCompact(previousCompact);
+      }
+    } catch {
+      compactStateRef.current = previousCompact;
+      setIsCompact(previousCompact);
+    }
+  }, [isMainAppWindow]);
 
   // 安全粘贴函数
   const safePaste = useCallback(async (text) => {
@@ -444,10 +473,6 @@ export default function App() {
 
   // 注册传统热键监听 - 只在主窗口注册，避免重复
   useEffect(() => {
-    // 检查是否为控制面板窗口
-    const urlParams = new URLSearchParams(window.location.search);
-    const isControlPanel = urlParams.get('panel') === 'control';
-    
     // 只有主窗口才注册热键
     if (isControlPanel) {
       console.log('控制面板窗口，跳过热键注册');
@@ -471,7 +496,7 @@ export default function App() {
     if (registerHotkey) {
       initializeHotkey();
     }
-  }, [registerHotkey]);
+  }, [isControlPanel, registerHotkey]);
 
   // 处理关闭窗口
   const handleClose = () => {
@@ -565,6 +590,92 @@ export default function App() {
 
   const micState = getMicState();
   const isListening = isRecording || isRecordingProcessing;
+  const isWindowBusy = isRecording
+    || isRecordingProcessing
+    || isOptimizing
+    || modelStatus.stage === 'checking'
+    || modelStatus.stage === 'downloading'
+    || modelStatus.stage === 'loading';
+
+  const resetIdleTimer = useCallback(() => {
+    if (!isMainAppWindow || !window.electronAPI?.setMainWindowCompact) {
+      return;
+    }
+
+    if (idleTimerRef.current) {
+      window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
+
+    if (isWindowBusy) {
+      return;
+    }
+
+    idleTimerRef.current = window.setTimeout(() => {
+      setCompactMode(true);
+    }, IDLE_COMPACT_DELAY);
+  }, [isMainAppWindow, isWindowBusy, setCompactMode]);
+
+  useEffect(() => {
+    if (!isMainAppWindow || !window.electronAPI?.setMainWindowCompact) {
+      return undefined;
+    }
+
+    const handleActivity = () => {
+      if (compactStateRef.current) {
+        return;
+      }
+
+      resetIdleTimer();
+    };
+
+    MAIN_WINDOW_ACTIVITY_EVENTS.forEach((eventName) => {
+      window.addEventListener(eventName, handleActivity, { passive: true });
+    });
+
+    resetIdleTimer();
+
+    return () => {
+      MAIN_WINDOW_ACTIVITY_EVENTS.forEach((eventName) => {
+        window.removeEventListener(eventName, handleActivity);
+      });
+
+      if (idleTimerRef.current) {
+        window.clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+    };
+  }, [isMainAppWindow, resetIdleTimer, setCompactMode]);
+
+  useEffect(() => {
+    if (!isMainAppWindow || !window.electronAPI?.onMainWindowCompactChanged) {
+      return undefined;
+    }
+
+    return window.electronAPI.onMainWindowCompactChanged((event, data) => {
+      const nextCompact = Boolean(data?.isCompact);
+      compactStateRef.current = nextCompact;
+      setIsCompact(nextCompact);
+    });
+  }, [isMainAppWindow]);
+
+  useEffect(() => {
+    if (!isMainAppWindow) {
+      return undefined;
+    }
+
+    document.documentElement.classList.toggle("main-window-compact", isCompact);
+    document.body.classList.toggle("main-window-compact", isCompact);
+
+    if (isCompact) {
+      toast.dismiss();
+    }
+
+    return () => {
+      document.documentElement.classList.remove("main-window-compact");
+      document.body.classList.remove("main-window-compact");
+    };
+  }, [isCompact, isMainAppWindow]);
 
   // 获取麦克风按钮属性
   const getMicButtonProps = () => {
@@ -628,6 +739,57 @@ export default function App() {
   };
 
   const micProps = getMicButtonProps();
+
+  if (isCompact && isMainAppWindow) {
+    const isCompactRecording = micState === "recording";
+    const compactButtonTitle = micProps.disabled
+      ? micProps.tooltip
+      : isRecording
+        ? "正在录音，点击停止"
+        : "点击开始录音";
+    const compactSurfaceClassName = isCompactRecording
+      ? "compact-window-surface compact-recording-surface relative flex h-full w-full items-center justify-center rounded-full border border-emerald-300/90 bg-gradient-to-br from-emerald-100/95 via-white/90 to-teal-100/90 shadow-xl shadow-emerald-500/30 backdrop-blur-xl dark:border-emerald-400/70 dark:from-emerald-950/90 dark:via-gray-900/85 dark:to-teal-950/90"
+      : "compact-window-surface relative flex h-full w-full items-center justify-center rounded-full border border-white/70 bg-white/85 shadow-xl backdrop-blur-xl dark:border-gray-700/70 dark:bg-gray-900/85";
+    const compactButtonClassName = isCompactRecording
+      ? "non-draggable recording-pulse flex h-14 w-14 items-center justify-center rounded-full border border-emerald-200 bg-gradient-to-br from-emerald-400 via-green-500 to-teal-500 shadow-lg shadow-emerald-500/40 transition-colors dark:border-emerald-300/70"
+      : "non-draggable flex h-14 w-14 items-center justify-center rounded-full border border-white/80 bg-gradient-to-br from-slate-100 to-slate-200 shadow-lg transition-colors dark:border-gray-700 dark:from-gray-700 dark:to-gray-600";
+
+    return (
+      <div
+        className="compact-window-root h-screen w-screen p-2 draggable"
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+      >
+        <div className={compactSurfaceClassName}>
+          <div className={`absolute top-2 h-1.5 w-8 rounded-full ${isCompactRecording ? "bg-emerald-500/80 dark:bg-emerald-300/80" : "bg-slate-400/70 dark:bg-gray-500/80"}`} />
+          <button
+            type="button"
+            className={compactButtonClassName}
+            onClick={(e) => {
+              if (handleClick(e)) {
+                setCompactMode(false);
+                if (!micProps.disabled) {
+                  toggleRecording();
+                }
+              }
+            }}
+            title={compactButtonTitle}
+            aria-label={compactButtonTitle}
+            disabled={micState === "processing" || micState === "optimizing"}
+          >
+            {modelStatus.stage === 'downloading' || modelStatus.stage === 'loading' ? (
+              <LoadingIndicator size={18} />
+            ) : isRecording ? (
+              <SoundWaveIcon size={18} isActive={true} barClassName="bg-white" />
+            ) : (
+              <Mic className="h-6 w-6 text-slate-700 dark:text-gray-200" />
+            )}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 p-4 pb-4">
